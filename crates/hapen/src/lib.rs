@@ -1,14 +1,17 @@
-pub mod blueprint;
-pub mod pack;
+pub mod protocol;
+pub mod terrain;
+pub mod biome;
+pub mod mesh;
 
-pub use blueprint::WorldBlueprint;
-pub use pack::load_world_pack;
+pub use terrain::TerrainGenerator;
+pub use mesh::{MeshData, MeshOptions};
+pub use biome::BiomeMap;
+
 use serde::{Deserialize, Serialize};
 
 pub const CHUNK_SIZE: f32 = 64.0;
 pub const CHUNK_RESOLUTION: u32 = 64;
 pub const VIEW_DISTANCE: i32 = 8;
-pub const WORLD_SEED: u32 = 42;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ChunkCoord {
@@ -30,10 +33,6 @@ impl ChunkCoord {
             x: (wx / CHUNK_SIZE).floor() as i32,
             z: (wz / CHUNK_SIZE).floor() as i32,
         }
-    }
-
-    pub fn distance_to(&self, other: &ChunkCoord) -> i32 {
-        (self.x - other.x).abs().max((self.z - other.z).abs())
     }
 }
 
@@ -69,13 +68,4 @@ impl Biome {
             Biome::Tundra => 10.0,
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChunkDescriptor {
-    pub coord: ChunkCoord,
-    pub seed: u32,
-    pub biome: Biome,
-    pub owner: Option<String>,
-    pub ai_prompt: Option<String>,
 }

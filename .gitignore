@@ -6,3 +6,5 @@
 world_generated.json
 .env
 .claude
+.env*
+hapen.db

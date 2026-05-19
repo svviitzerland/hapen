@@ -1,4 +1,4 @@
-use hapen_common::Biome;
+use crate::Biome;
 use noise::{NoiseFn, Perlin};
 
 pub struct BiomeMap {

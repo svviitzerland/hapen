@@ -1,139 +1,76 @@
 use bevy::prelude::*;
-use crate::game_stats::PlayerStats;
-use crate::npc_system::DialogueState;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::window::CursorGrabMode;
+use hapen::protocol::{ClientMessage, QuestData};
+use crate::network::{ChatInputActive, NetworkClient};
+use crate::world_renderer::NearbyNpc;
 
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_hud)
+        app.add_event::<ChatEvent>()
+            .insert_resource(ChatState::default())
+            .insert_resource(QuestLog::default())
+            .add_systems(Startup, setup_hud)
             .add_systems(Update, (
-                update_health_bar,
-                update_stamina_bar,
-                update_level_display,
+                process_chat_events,
+                handle_chat_open,
+                chat_text_input,
                 update_crosshair,
                 update_interact_prompt,
-                update_dialogue_ui,
-                update_death_screen,
+                update_chat_ui,
+                update_quest_ui,
             ));
     }
 }
 
-#[derive(Component)]
-struct HealthBar;
+#[derive(Event)]
+pub enum ChatEvent {
+    Response { npc_id: u64, npc_name: String, text: String },
+    Thinking { npc_id: u64 },
+    QuestOffered { quest: QuestData },
+    QuestCompleted { quest_id: String },
+}
 
-#[derive(Component)]
-struct HealthFill;
+#[derive(Resource, Default)]
+struct ChatState {
+    active: bool,
+    npc_id: u64,
+    npc_name: String,
+    messages: Vec<(String, String)>,
+    input_text: String,
+    waiting: bool,
+    last_response: String,
+}
 
-#[derive(Component)]
-struct StaminaFill;
-
-#[derive(Component)]
-struct LevelText;
+#[derive(Resource, Default)]
+struct QuestLog {
+    quests: Vec<QuestData>,
+}
 
 #[derive(Component)]
 struct Crosshair;
-
 #[derive(Component)]
 struct InteractPrompt;
-
 #[derive(Component)]
-struct DialogueBox;
-
+struct ChatBox;
 #[derive(Component)]
-struct DialogueText;
-
+struct ChatNpcName;
 #[derive(Component)]
-struct DialogueOptionUI(usize);
-
+struct ChatResponseText;
 #[derive(Component)]
-struct DeathScreen;
+struct ChatInputDisplay;
+#[derive(Component)]
+struct QuestPanel;
+#[derive(Component)]
+struct QuestText;
 
 fn setup_hud(mut commands: Commands) {
-    // Health bar background
-    commands.spawn((
-        NodeBundle {
-            style: Style {
-                position_type: PositionType::Absolute,
-                left: Val::Px(20.0),
-                top: Val::Px(20.0),
-                width: Val::Px(200.0),
-                height: Val::Px(20.0),
-                ..default()
-            },
-            background_color: BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
-            ..default()
-        },
-        HealthBar,
-    )).with_children(|parent| {
-        parent.spawn((
-            NodeBundle {
-                style: Style {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                background_color: BackgroundColor(Color::srgb(0.8, 0.15, 0.15)),
-                ..default()
-            },
-            HealthFill,
-        ));
-    });
-
-    // Stamina bar
-    commands.spawn(NodeBundle {
-        style: Style {
-            position_type: PositionType::Absolute,
-            left: Val::Px(20.0),
-            top: Val::Px(46.0),
-            width: Val::Px(200.0),
-            height: Val::Px(12.0),
-            ..default()
-        },
-        background_color: BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
-        ..default()
-    }).with_children(|parent| {
-        parent.spawn((
-            NodeBundle {
-                style: Style {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
-                background_color: BackgroundColor(Color::srgb(0.2, 0.7, 0.3)),
-                ..default()
-            },
-            StaminaFill,
-        ));
-    });
-
-    // Level text
-    commands.spawn((
-        TextBundle::from_section(
-            "Lv.1  0 XP",
-            TextStyle {
-                font_size: 16.0,
-                color: Color::WHITE,
-                ..default()
-            },
-        ).with_style(Style {
-            position_type: PositionType::Absolute,
-            left: Val::Px(20.0),
-            top: Val::Px(64.0),
-            ..default()
-        }),
-        LevelText,
-    ));
-
-    // Crosshair
     commands.spawn((
         TextBundle::from_section(
             "+",
-            TextStyle {
-                font_size: 24.0,
-                color: Color::srgba(1.0, 1.0, 1.0, 0.6),
-                ..default()
-            },
+            TextStyle { font_size: 24.0, color: Color::srgba(1.0, 1.0, 1.0, 0.6), ..default() },
         ).with_style(Style {
             position_type: PositionType::Absolute,
             left: Val::Percent(50.0),
@@ -143,7 +80,6 @@ fn setup_hud(mut commands: Commands) {
         Crosshair,
     ));
 
-    // Interact prompt (hidden by default)
     commands.spawn((
         TextBundle {
             text: Text::from_section("[E] Talk", TextStyle {
@@ -163,169 +99,271 @@ fn setup_hud(mut commands: Commands) {
         InteractPrompt,
     ));
 
-    // Dialogue box (hidden by default)
     commands.spawn((
         NodeBundle {
             style: Style {
                 position_type: PositionType::Absolute,
-                left: Val::Percent(15.0),
-                bottom: Val::Px(40.0),
-                width: Val::Percent(70.0),
-                min_height: Val::Px(120.0),
+                left: Val::Percent(10.0),
+                bottom: Val::Px(30.0),
+                width: Val::Percent(80.0),
+                min_height: Val::Px(140.0),
                 padding: UiRect::all(Val::Px(16.0)),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(8.0),
+                row_gap: Val::Px(6.0),
                 ..default()
             },
-            background_color: BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.85)),
+            background_color: BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
             visibility: Visibility::Hidden,
             ..default()
         },
-        DialogueBox,
+        ChatBox,
     )).with_children(|parent| {
         parent.spawn((
-            TextBundle::from_section(
-                "",
-                TextStyle {
-                    font_size: 18.0,
-                    color: Color::WHITE,
-                    ..default()
-                },
-            ),
-            DialogueText,
+            TextBundle::from_section("", TextStyle {
+                font_size: 14.0, color: Color::srgb(1.0, 0.85, 0.4), ..default()
+            }),
+            ChatNpcName,
         ));
-
-        for i in 0..4 {
-            parent.spawn((
-                TextBundle {
-                    text: Text::from_section("", TextStyle {
-                        font_size: 16.0,
-                        color: Color::srgb(0.7, 0.85, 1.0),
-                        ..default()
-                    }),
-                    visibility: Visibility::Hidden,
-                    ..default()
-                },
-                DialogueOptionUI(i),
-            ));
-        }
+        parent.spawn((
+            TextBundle::from_section("", TextStyle {
+                font_size: 17.0, color: Color::WHITE, ..default()
+            }),
+            ChatResponseText,
+        ));
+        parent.spawn(NodeBundle {
+            style: Style {
+                width: Val::Percent(100.0),
+                height: Val::Px(1.0),
+                margin: UiRect::vertical(Val::Px(4.0)),
+                ..default()
+            },
+            background_color: BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.2)),
+            ..default()
+        });
+        parent.spawn((
+            TextBundle::from_section("> ", TextStyle {
+                font_size: 16.0, color: Color::srgb(0.7, 0.9, 1.0), ..default()
+            }),
+            ChatInputDisplay,
+        ));
+        parent.spawn(TextBundle::from_section(
+            "Enter = send | Esc = close",
+            TextStyle { font_size: 12.0, color: Color::srgba(1.0, 1.0, 1.0, 0.4), ..default() },
+        ));
     });
 
-    // Death screen (hidden)
     commands.spawn((
         NodeBundle {
             style: Style {
                 position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
+                right: Val::Px(20.0),
+                top: Val::Px(20.0),
+                width: Val::Px(250.0),
+                padding: UiRect::all(Val::Px(10.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
                 ..default()
             },
-            background_color: BackgroundColor(Color::srgba(0.3, 0.0, 0.0, 0.7)),
+            background_color: BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5)),
             visibility: Visibility::Hidden,
             ..default()
         },
-        DeathScreen,
+        QuestPanel,
     )).with_children(|parent| {
-        parent.spawn(TextBundle::from_section(
-            "YOU DIED\nRespawning...",
-            TextStyle {
-                font_size: 48.0,
-                color: Color::srgb(0.9, 0.2, 0.2),
-                ..default()
-            },
+        parent.spawn(TextBundle::from_section("Quests", TextStyle {
+            font_size: 16.0, color: Color::srgb(1.0, 0.85, 0.4), ..default()
+        }));
+        parent.spawn((
+            TextBundle::from_section("", TextStyle {
+                font_size: 13.0, color: Color::WHITE, ..default()
+            }),
+            QuestText,
         ));
     });
 }
 
-fn update_health_bar(
-    stats: Res<PlayerStats>,
-    mut fill_q: Query<&mut Style, With<HealthFill>>,
+fn process_chat_events(
+    mut events: EventReader<ChatEvent>,
+    mut chat: ResMut<ChatState>,
+    mut quests: ResMut<QuestLog>,
 ) {
-    if let Some(mut style) = fill_q.iter_mut().next() {
-        let pct = (stats.health / stats.max_health * 100.0).clamp(0.0, 100.0);
-        style.width = Val::Percent(pct);
+    for event in events.read() {
+        match event {
+            ChatEvent::Response { npc_id, npc_name, text } => {
+                if chat.active && chat.npc_id == *npc_id {
+                    chat.messages.push((npc_name.clone(), text.clone()));
+                    chat.last_response = text.clone();
+                    chat.waiting = false;
+                }
+            }
+            ChatEvent::Thinking { npc_id } => {
+                if chat.active && chat.npc_id == *npc_id {
+                    chat.waiting = true;
+                    chat.last_response = "...".into();
+                }
+            }
+            ChatEvent::QuestOffered { quest } => {
+                println!("[Quest] New: {}", quest.name);
+                quests.quests.push(quest.clone());
+            }
+            ChatEvent::QuestCompleted { quest_id } => {
+                quests.quests.retain(|q| q.id != *quest_id);
+            }
+        }
     }
 }
 
-fn update_stamina_bar(
-    stats: Res<PlayerStats>,
-    mut fill_q: Query<&mut Style, With<StaminaFill>>,
+fn handle_chat_open(
+    key_input: Res<ButtonInput<KeyCode>>,
+    mut chat: ResMut<ChatState>,
+    mut input_active: ResMut<ChatInputActive>,
+    mut windows: Query<&mut Window>,
+    nearby: Option<Res<NearbyNpc>>,
+    net: Res<NetworkClient>,
 ) {
-    if let Some(mut style) = fill_q.iter_mut().next() {
-        let pct = (stats.stamina / stats.max_stamina * 100.0).clamp(0.0, 100.0);
-        style.width = Val::Percent(pct);
+    if !key_input.just_pressed(KeyCode::KeyE) { return; }
+    if chat.active { return; }
+
+    if let Some(npc) = nearby {
+        chat.active = true;
+        chat.npc_id = npc.server_id;
+        chat.npc_name = npc.name.clone();
+        chat.input_text.clear();
+        chat.last_response.clear();
+        chat.waiting = true;
+        chat.last_response = "...".into();
+        input_active.0 = true;
+
+        if let Ok(mut window) = windows.get_single_mut() {
+            window.cursor.grab_mode = CursorGrabMode::None;
+            window.cursor.visible = true;
+        }
+
+        net.send(ClientMessage::Chat {
+            npc_id: npc.server_id,
+            text: "* A traveler approaches *".into(),
+        });
     }
 }
 
-fn update_level_display(
-    stats: Res<PlayerStats>,
-    mut text_q: Query<&mut Text, With<LevelText>>,
+fn chat_text_input(
+    mut key_events: EventReader<KeyboardInput>,
+    mut chat: ResMut<ChatState>,
+    mut input_active: ResMut<ChatInputActive>,
+    mut windows: Query<&mut Window>,
+    net: Res<NetworkClient>,
 ) {
-    if let Some(mut text) = text_q.iter_mut().next() {
-        text.sections[0].value = format!("Lv.{}  {} XP", stats.level, stats.xp);
+    if !chat.active { return; }
+
+    for event in key_events.read() {
+        if !event.state.is_pressed() { continue; }
+
+        match &event.logical_key {
+            Key::Character(c) => {
+                if !chat.waiting { chat.input_text.push_str(c.as_str()); }
+            }
+            Key::Space => {
+                if !chat.waiting { chat.input_text.push(' '); }
+            }
+            Key::Backspace => {
+                if !chat.waiting { chat.input_text.pop(); }
+            }
+            Key::Enter => {
+                if chat.waiting || chat.input_text.trim().is_empty() { continue; }
+
+                let message = chat.input_text.trim().to_string();
+                chat.messages.push(("You".into(), message.clone()));
+                chat.input_text.clear();
+                chat.waiting = true;
+                chat.last_response = "...".into();
+
+                net.send(ClientMessage::Chat {
+                    npc_id: chat.npc_id,
+                    text: message,
+                });
+            }
+            Key::Escape => {
+                net.send(ClientMessage::ChatEnd { npc_id: chat.npc_id });
+                chat.active = false;
+                chat.input_text.clear();
+                input_active.0 = false;
+
+                if let Ok(mut window) = windows.get_single_mut() {
+                    window.cursor.grab_mode = CursorGrabMode::Locked;
+                    window.cursor.visible = false;
+                }
+            }
+            _ => {}
+        }
     }
 }
 
 fn update_crosshair(
-    stats: Res<PlayerStats>,
+    chat: Res<ChatState>,
     mut vis_q: Query<&mut Visibility, With<Crosshair>>,
 ) {
     if let Some(mut vis) = vis_q.iter_mut().next() {
-        *vis = if stats.is_dead { Visibility::Hidden } else { Visibility::Inherited };
+        *vis = if chat.active { Visibility::Hidden } else { Visibility::Inherited };
     }
 }
 
 fn update_interact_prompt(
-    dialogue_state: Option<Res<DialogueState>>,
+    nearby: Option<Res<NearbyNpc>>,
+    chat: Res<ChatState>,
     mut vis_q: Query<&mut Visibility, With<InteractPrompt>>,
 ) {
     if let Some(mut vis) = vis_q.iter_mut().next() {
-        let near_npc = dialogue_state
-            .as_ref()
-            .map(|d| d.near_npc.is_some() && !d.active)
-            .unwrap_or(false);
-        *vis = if near_npc { Visibility::Inherited } else { Visibility::Hidden };
+        let show = nearby.is_some() && !chat.active;
+        *vis = if show { Visibility::Inherited } else { Visibility::Hidden };
     }
 }
 
-fn update_dialogue_ui(
-    dialogue_state: Option<Res<DialogueState>>,
-    mut box_q: Query<&mut Visibility, (With<DialogueBox>, Without<DialogueText>, Without<DialogueOptionUI>)>,
-    mut text_q: Query<&mut Text, (With<DialogueText>, Without<DialogueOptionUI>)>,
-    mut option_q: Query<(&mut Text, &mut Visibility, &DialogueOptionUI), Without<DialogueText>>,
+fn update_chat_ui(
+    chat: Res<ChatState>,
+    mut box_q: Query<&mut Visibility, (With<ChatBox>, Without<ChatNpcName>, Without<ChatResponseText>, Without<ChatInputDisplay>)>,
+    mut name_q: Query<&mut Text, (With<ChatNpcName>, Without<ChatResponseText>, Without<ChatInputDisplay>)>,
+    mut response_q: Query<&mut Text, (With<ChatResponseText>, Without<ChatNpcName>, Without<ChatInputDisplay>)>,
+    mut input_q: Query<&mut Text, (With<ChatInputDisplay>, Without<ChatNpcName>, Without<ChatResponseText>)>,
 ) {
-    let state = match dialogue_state {
-        Some(s) => s,
-        None => return,
-    };
-
     if let Some(mut vis) = box_q.iter_mut().next() {
-        *vis = if state.active { Visibility::Inherited } else { Visibility::Hidden };
+        *vis = if chat.active { Visibility::Inherited } else { Visibility::Hidden };
     }
+    if !chat.active { return; }
 
-    if !state.active { return; }
+    if let Some(mut text) = name_q.iter_mut().next() {
+        text.sections[0].value = chat.npc_name.clone();
+    }
+    if let Some(mut text) = response_q.iter_mut().next() {
+        text.sections[0].value = if chat.waiting { "...".into() } else { chat.last_response.clone() };
+    }
+    if let Some(mut text) = input_q.iter_mut().next() {
+        text.sections[0].value = if chat.waiting {
+            "Waiting...".into()
+        } else {
+            format!("> {}_", chat.input_text)
+        };
+    }
+}
+
+fn update_quest_ui(
+    quests: Res<QuestLog>,
+    mut panel_q: Query<&mut Visibility, (With<QuestPanel>, Without<QuestText>)>,
+    mut text_q: Query<&mut Text, With<QuestText>>,
+) {
+    let has_quests = !quests.quests.is_empty();
+
+    if let Some(mut vis) = panel_q.iter_mut().next() {
+        *vis = if has_quests { Visibility::Inherited } else { Visibility::Hidden };
+    }
 
     if let Some(mut text) = text_q.iter_mut().next() {
-        text.sections[0].value = state.current_text.clone();
-    }
-
-    for (mut text, mut vis, opt_ui) in option_q.iter_mut() {
-        if opt_ui.0 < state.options.len() {
-            text.sections[0].value = format!("[{}] {}", opt_ui.0 + 1, state.options[opt_ui.0].text);
-            *vis = Visibility::Inherited;
-        } else {
-            *vis = Visibility::Hidden;
+        let mut s = String::new();
+        for quest in &quests.quests {
+            s.push_str(&format!("• {}\n", quest.name));
+            for obj in &quest.objectives {
+                s.push_str(&format!("  - {} ({}/{})\n", obj.description, obj.current, obj.count));
+            }
         }
-    }
-}
-
-fn update_death_screen(
-    stats: Res<PlayerStats>,
-    mut vis_q: Query<&mut Visibility, With<DeathScreen>>,
-) {
-    if let Some(mut vis) = vis_q.iter_mut().next() {
-        *vis = if stats.is_dead { Visibility::Inherited } else { Visibility::Hidden };
+        text.sections[0].value = s;
     }
 }

@@ -4,10 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-hapen-common = { workspace = true }
-hapen-world = { workspace = true }
-hapen-ai = { workspace = true }
+hapen = { workspace = true }
 bevy = { workspace = true }
 noise = { workspace = true }
-tokio = { workspace = true }
 serde_json = "1"

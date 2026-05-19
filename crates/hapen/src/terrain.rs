@@ -1,4 +1,4 @@
-use hapen_common::{Biome, CHUNK_RESOLUTION, CHUNK_SIZE};
+use crate::{Biome, CHUNK_RESOLUTION, CHUNK_SIZE};
 use noise::{NoiseFn, Perlin};
 
 pub struct TerrainGenerator {
@@ -21,7 +21,6 @@ impl TerrainGenerator {
         let z = world_z as f64;
 
         let base = self.layered_noise(x, z, 0.002, 6, 0.5, 2.0);
-
         let detail = self.layered_noise(x, z, 0.01, 4, 0.4, 2.5);
 
         let ridged = {
@@ -30,26 +29,18 @@ impl TerrainGenerator {
         };
 
         let combined = match biome {
-            Biome::Mountains => {
-                base * 0.3 + ridged * 0.6 + detail * 0.1
-            }
-            Biome::Plains => {
-                base * 0.7 + detail * 0.3
-            }
+            Biome::Mountains => base * 0.3 + ridged * 0.6 + detail * 0.1,
+            Biome::Plains => base * 0.7 + detail * 0.3,
             Biome::Desert => {
                 let dunes = (x * 0.008 + z * 0.005).sin() * 0.3;
                 base * 0.5 + detail * 0.2 + dunes
             }
-            Biome::Forest => {
-                base * 0.5 + detail * 0.4 + ridged * 0.1
-            }
+            Biome::Forest => base * 0.5 + detail * 0.4 + ridged * 0.1,
             Biome::Ocean => {
                 let waves = (x * 0.02).sin() * 0.05 + (z * 0.015).cos() * 0.03;
                 base * 0.3 + waves
             }
-            Biome::Tundra => {
-                base * 0.6 + detail * 0.3 + ridged * 0.1
-            }
+            Biome::Tundra => base * 0.6 + detail * 0.3 + ridged * 0.1,
         };
 
         biome.base_height() + combined as f32 * biome.height_scale()
@@ -62,7 +53,6 @@ impl TerrainGenerator {
         let origin_z = chunk_z as f32 * CHUNK_SIZE;
 
         let mut heights = Vec::with_capacity((res * res) as usize);
-
         for z in 0..res {
             for x in 0..res {
                 let wx = origin_x + x as f32 * step;
@@ -70,18 +60,12 @@ impl TerrainGenerator {
                 heights.push(self.sample_height(wx, wz, biome));
             }
         }
-
         heights
     }
 
     fn layered_noise(
-        &self,
-        x: f64,
-        z: f64,
-        base_freq: f64,
-        octaves: u32,
-        persistence: f64,
-        lacunarity: f64,
+        &self, x: f64, z: f64, base_freq: f64, octaves: u32,
+        persistence: f64, lacunarity: f64,
     ) -> f64 {
         let mut value = 0.0;
         let mut amplitude = 1.0;
@@ -94,7 +78,6 @@ impl TerrainGenerator {
             amplitude *= persistence;
             frequency *= lacunarity;
         }
-
         value / max_amp
     }
 }
