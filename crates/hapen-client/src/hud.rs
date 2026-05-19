@@ -3,7 +3,7 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::window::CursorGrabMode;
 use hapen::protocol::{ClientMessage, QuestData};
 use crate::network::{ChatInputActive, NetworkClient};
-use crate::world_renderer::NearbyNpc;
+use crate::world_renderer::{NearbyNpc, NpcTalking};
 
 pub struct HudPlugin;
 
@@ -220,6 +220,7 @@ fn handle_chat_open(
     mut windows: Query<&mut Window>,
     nearby: Option<Res<NearbyNpc>>,
     net: Res<NetworkClient>,
+    mut talking: ResMut<NpcTalking>,
 ) {
     if !key_input.just_pressed(KeyCode::KeyE) { return; }
     if chat.active { return; }
@@ -233,6 +234,7 @@ fn handle_chat_open(
         chat.waiting = true;
         chat.last_response = "...".into();
         input_active.0 = true;
+        talking.0 = Some(npc.server_id);
 
         if let Ok(mut window) = windows.get_single_mut() {
             window.cursor.grab_mode = CursorGrabMode::None;
@@ -252,6 +254,7 @@ fn chat_text_input(
     mut input_active: ResMut<ChatInputActive>,
     mut windows: Query<&mut Window>,
     net: Res<NetworkClient>,
+    mut talking: ResMut<NpcTalking>,
 ) {
     if !chat.active { return; }
 
@@ -287,6 +290,7 @@ fn chat_text_input(
                 chat.active = false;
                 chat.input_text.clear();
                 input_active.0 = false;
+                talking.0 = None;
 
                 if let Ok(mut window) = windows.get_single_mut() {
                     window.cursor.grab_mode = CursorGrabMode::Locked;

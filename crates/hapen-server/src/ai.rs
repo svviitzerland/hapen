@@ -71,6 +71,10 @@ pub enum AiAction {
     DespawnEntity { id: u64 },
     #[serde(rename = "despawn_structure")]
     DespawnStructure { id: u64 },
+    #[serde(rename = "complete_quest")]
+    CompleteQuest {
+        quest_id: String,
+    },
     #[serde(rename = "npc_move")]
     NpcMove {
         #[serde(default)]

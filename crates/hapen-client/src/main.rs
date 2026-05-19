@@ -2,6 +2,7 @@ mod network;
 mod player;
 mod chunk_manager;
 mod world_renderer;
+mod procedural_anim;
 mod hud;
 
 use bevy::prelude::*;
@@ -28,6 +29,7 @@ fn main() {
         .add_plugins(player::PlayerPlugin)
         .add_plugins(chunk_manager::ChunkPlugin)
         .add_plugins(world_renderer::WorldRendererPlugin)
+        .add_plugins(procedural_anim::ProceduralAnimPlugin)
         .add_plugins(hud::HudPlugin)
         .add_systems(Update, wait_for_welcome)
         .run();

@@ -37,7 +37,10 @@ Available action types you can put in the "actions" array:
 5. Remove a structure from the world:
    {{"type": "despawn_structure", "id": 3}}
 
-6. Move yourself to a location:
+6. Complete a quest:
+   {{"type": "complete_quest", "quest_id": "quest_1"}}
+
+7. Move yourself to a location:
    {{"type": "npc_move", "x": 20.0, "z": 15.0}}
 
 RULES:

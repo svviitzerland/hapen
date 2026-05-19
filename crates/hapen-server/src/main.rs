@@ -3,7 +3,7 @@ mod prompt;
 mod world;
 
 use hapen::protocol::{self, ClientMessage, ServerMessage, QuestData, QuestObjective};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -296,6 +296,12 @@ async fn process_chat(
                 s.world.add_quest(quest.clone());
                 broadcasts.push(ServerMessage::QuestOffered { quest });
             }
+            ai::AiAction::CompleteQuest { quest_id } => {
+                if s.world.remove_quest(quest_id) {
+                    println!("[Server] AI completed quest: {quest_id}");
+                    broadcasts.push(ServerMessage::QuestCompleted { quest_id: quest_id.clone() });
+                }
+            }
             ai::AiAction::NpcMove { x, z } => {
                 s.world.update_entity_position(npc_id, *x, *z);
                 broadcasts.push(ServerMessage::EntityMoved { id: npc_id, x: *x, y: 0.0, z: *z });
@@ -317,8 +323,15 @@ async fn npc_tick_loop(
     use rand::{Rng, SeedableRng};
     let mut rng = rand::rngs::StdRng::from_entropy();
 
+    // Each NPC has a destination it walks toward, and a cooldown before picking a new one
+    let mut destinations: HashMap<u64, (f32, f32)> = HashMap::new();
+    let mut cooldowns: HashMap<u64, f32> = HashMap::new();
+
+    const TICK_RATE: f32 = 0.5;
+    const STEP_SIZE: f32 = 1.0;
+
     loop {
-        tokio::time::sleep(tokio::time::Duration::from_secs(3)).await;
+        tokio::time::sleep(tokio::time::Duration::from_millis((TICK_RATE * 1000.0) as u64)).await;
 
         let mut s = state.lock().await;
         let mut moves = Vec::new();
@@ -326,25 +339,56 @@ async fn npc_tick_loop(
 
         for (id, entity) in s.world.entities.iter_mut() {
             if entity.data.kind != "npc" { continue; }
-            if busy.contains(id) { continue; }
-
-            let dx: f32 = rng.gen_range(-2.0..2.0);
-            let dz: f32 = rng.gen_range(-2.0..2.0);
-            let new_x = entity.data.x + dx;
-            let new_z = entity.data.z + dz;
-
-            let dist_home = ((new_x - entity.home_x).powi(2) + (new_z - entity.home_z).powi(2)).sqrt();
-            if dist_home > entity.wander_radius {
+            if busy.contains(id) {
+                destinations.remove(id);
                 continue;
             }
 
-            entity.data.x = new_x;
-            entity.data.z = new_z;
-            moves.push((*id, new_x, new_z));
+            // Decrease cooldown
+            if let Some(cd) = cooldowns.get_mut(id) {
+                *cd -= TICK_RATE;
+                if *cd > 0.0 { continue; }
+                cooldowns.remove(id);
+            }
+
+            // Check if NPC has a destination
+            if let Some(&(dest_x, dest_z)) = destinations.get(id) {
+                let dx = dest_x - entity.data.x;
+                let dz = dest_z - entity.data.z;
+                let dist = (dx * dx + dz * dz).sqrt();
+
+                if dist < 0.5 {
+                    // Arrived — idle for a random time before picking new destination
+                    destinations.remove(id);
+                    cooldowns.insert(*id, rng.gen_range(3.0..8.0));
+                    continue;
+                }
+
+                // Take a step toward destination
+                let norm_x = dx / dist;
+                let norm_z = dz / dist;
+                let step = STEP_SIZE.min(dist);
+                let new_x = entity.data.x + norm_x * step;
+                let new_z = entity.data.z + norm_z * step;
+
+                entity.data.x = new_x;
+                entity.data.z = new_z;
+                moves.push((*id, new_x, new_z));
+            } else {
+                // Pick a new random destination within wander radius
+                let angle: f32 = rng.gen_range(0.0..std::f32::consts::TAU);
+                let dist: f32 = rng.gen_range(3.0..entity.wander_radius);
+                let dest_x = entity.home_x + angle.cos() * dist;
+                let dest_z = entity.home_z + angle.sin() * dist;
+                destinations.insert(*id, (dest_x, dest_z));
+            }
         }
 
         drop(s);
 
+        if !moves.is_empty() {
+            println!("[Tick] {} NPC move(s)", moves.len());
+        }
         for (id, x, z) in moves {
             broadcast(&broadcast_tx, &ServerMessage::EntityMoved { id, x, y: 0.0, z });
         }

@@ -1,9 +1,11 @@
 use bevy::prelude::*;
+use bevy::gltf::Gltf;
 use hapen::protocol::{EntityData, StructureData};
 use hapen::ChunkCoord;
 use std::collections::HashMap;
 use crate::WorldGen;
 use crate::player::Player;
+use crate::procedural_anim::{NpcAnimState, AnimKind};
 
 pub struct WorldRendererPlugin;
 
@@ -12,11 +14,13 @@ impl Plugin for WorldRendererPlugin {
         app.add_event::<WorldEvent>()
             .insert_resource(EntityRegistry::default())
             .insert_resource(StructureRegistry::default())
-            .add_systems(Startup, init_meshes)
+            .add_systems(Startup, (init_meshes, load_character_model))
             .add_systems(Update, (
+                track_character_model,
                 process_world_events,
+                upgrade_cuboid_npcs,
                 interpolate_entities,
-                animate_walking,
+                face_player_when_talking,
                 detect_nearby_npc,
             ).chain());
     }
@@ -44,8 +48,15 @@ struct StructureRegistry {
 #[derive(Resource)]
 struct SharedMeshes {
     cube: Handle<Mesh>,
-    head: Handle<Mesh>,
     marker: Handle<Mesh>,
+}
+
+#[derive(Resource)]
+pub struct CharacterModel {
+    gltf_handle: Handle<Gltf>,
+    pub scene: Option<Handle<Scene>>,
+    pub clips: HashMap<String, Handle<AnimationClip>>,
+    pub ready: bool,
 }
 
 #[derive(Component)]
@@ -58,18 +69,12 @@ pub struct NpcMarker {
 struct ServerEntity(u64);
 
 #[derive(Component)]
-struct MoveTarget {
-    target: Vec3,
-    speed: f32,
-}
+struct CuboidNpc(Entity);
 
 #[derive(Component)]
-struct WalkAnim {
-    phase: f32,
-    left_leg_pivot: Entity,
-    right_leg_pivot: Entity,
-    left_arm_pivot: Entity,
-    right_arm_pivot: Entity,
+pub struct MoveTarget {
+    pub target: Vec3,
+    pub speed: f32,
 }
 
 #[derive(Resource)]
@@ -79,24 +84,78 @@ pub struct NearbyNpc {
     pub name: String,
 }
 
+#[derive(Resource)]
+pub struct NpcTalking(pub Option<u64>);
+
 const INTERACT_RANGE: f32 = 5.0;
 const MOVE_SPEED: f32 = 3.0;
-const WALK_FREQ: f32 = 7.0;
-const LEG_SWING_ANGLE: f32 = 0.7;
-const ARM_SWING_ANGLE: f32 = 0.5;
+const NPC_SCALE: f32 = 0.7;
 
 fn init_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     commands.insert_resource(SharedMeshes {
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
-        head: meshes.add(Sphere::new(1.0).mesh().ico(2).unwrap()),
         marker: meshes.add(Sphere::new(1.0).mesh().ico(1).unwrap()),
     });
+    commands.insert_resource(NpcTalking(None));
+}
+
+fn load_character_model(mut commands: Commands, asset_server: Res<AssetServer>) {
+    let handle = asset_server.load("models/character.glb");
+    commands.insert_resource(CharacterModel {
+        gltf_handle: handle,
+        scene: None,
+        clips: HashMap::new(),
+        ready: false,
+    });
+}
+
+fn track_character_model(
+    mut model: ResMut<CharacterModel>,
+    gltf_assets: Res<Assets<Gltf>>,
+) {
+    if model.ready { return; }
+    let gltf = match gltf_assets.get(&model.gltf_handle) {
+        Some(g) => g,
+        None => return,
+    };
+
+    model.scene = gltf.default_scene.clone().or_else(|| gltf.scenes.first().cloned());
+    for (name, handle) in &gltf.named_animations {
+        model.clips.insert(name.to_string(), handle.clone());
+    }
+    model.ready = true;
+    println!("[Client] Character model loaded — {} clip(s)", model.clips.len());
+}
+
+fn upgrade_cuboid_npcs(
+    mut commands: Commands,
+    char_model: Res<CharacterModel>,
+    cuboid_q: Query<(Entity, &CuboidNpc)>,
+) {
+    let scene = match &char_model.scene {
+        Some(s) => s,
+        None => return,
+    };
+
+    for (parent, cuboid) in cuboid_q.iter() {
+        commands.entity(cuboid.0).despawn_recursive();
+
+        let model = commands.spawn(SceneBundle {
+            scene: scene.clone(),
+            transform: Transform::from_scale(Vec3::splat(NPC_SCALE)),
+            ..default()
+        }).id();
+
+        commands.entity(parent).add_child(model);
+        commands.entity(parent).remove::<CuboidNpc>();
+    }
 }
 
 fn process_world_events(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
     shared: Res<SharedMeshes>,
+    char_model: Res<CharacterModel>,
     mut events: EventReader<WorldEvent>,
     mut entities: ResMut<EntityRegistry>,
     mut structures: ResMut<StructureRegistry>,
@@ -108,7 +167,7 @@ fn process_world_events(
             WorldEvent::SpawnEntity(data) => {
                 if entities.map.contains_key(&data.id) { continue; }
                 let ground_y = sample_ground(&world_gen, data.x, data.z);
-                let e = spawn_entity(&mut commands, &mut materials, &shared, data, ground_y);
+                let e = spawn_entity(&mut commands, &mut materials, &shared, &char_model, data, ground_y);
                 entities.map.insert(data.id, e);
             }
 
@@ -118,6 +177,8 @@ fn process_world_events(
                     if let Ok(mut target) = target_q.get_mut(bevy_entity) {
                         target.target = Vec3::new(*x, ground_y, *z);
                     }
+                } else {
+                    println!("[Client] MoveEntity {id} — entity not found in registry");
                 }
             }
 
@@ -172,39 +233,33 @@ fn interpolate_entities(
     }
 }
 
-fn animate_walking(
+fn face_player_when_talking(
     time: Res<Time>,
-    mut npc_q: Query<(&Transform, &MoveTarget, &mut WalkAnim)>,
-    mut pivot_q: Query<&mut Transform, Without<MoveTarget>>,
+    talking: Res<NpcTalking>,
+    player_q: Query<&Transform, With<Player>>,
+    mut npc_q: Query<(&mut Transform, &NpcMarker), Without<Player>>,
 ) {
+    let npc_id = match talking.0 {
+        Some(id) => id,
+        None => return,
+    };
+
+    let player_pos = match player_q.iter().next() {
+        Some(t) => t.translation,
+        None => return,
+    };
+
     let dt = time.delta_seconds();
-    for (transform, target, mut anim) in npc_q.iter_mut() {
-        let dist = (target.target - transform.translation).length();
-        let walking = dist > 0.15;
 
-        if walking {
-            anim.phase += WALK_FREQ * dt;
-        } else {
-            anim.phase *= (1.0 - 6.0 * dt).max(0.0);
-        }
+    for (mut transform, marker) in npc_q.iter_mut() {
+        if marker.server_id != npc_id { continue; }
 
-        let swing = anim.phase.sin();
+        let dir = player_pos - transform.translation;
+        let forward = Vec3::new(dir.x, 0.0, dir.z);
+        if forward.length_squared() < 0.01 { return; }
 
-        let leg_angle = swing * LEG_SWING_ANGLE;
-        if let Ok(mut t) = pivot_q.get_mut(anim.left_leg_pivot) {
-            t.rotation = Quat::from_rotation_x(leg_angle);
-        }
-        if let Ok(mut t) = pivot_q.get_mut(anim.right_leg_pivot) {
-            t.rotation = Quat::from_rotation_x(-leg_angle);
-        }
-
-        let arm_angle = swing * ARM_SWING_ANGLE;
-        if let Ok(mut t) = pivot_q.get_mut(anim.left_arm_pivot) {
-            t.rotation = Quat::from_rotation_x(-arm_angle);
-        }
-        if let Ok(mut t) = pivot_q.get_mut(anim.right_arm_pivot) {
-            t.rotation = Quat::from_rotation_x(arm_angle);
-        }
+        let target_rot = Transform::default().looking_at(-forward, Vec3::Y).rotation;
+        transform.rotation = transform.rotation.slerp(target_rot, 5.0 * dt);
     }
 }
 
@@ -212,111 +267,11 @@ fn spawn_entity(
     commands: &mut Commands,
     materials: &mut ResMut<Assets<StandardMaterial>>,
     meshes: &SharedMeshes,
+    char_model: &CharacterModel,
     data: &EntityData,
     ground_y: f32,
 ) -> Entity {
-    let bh = data.body_height;
-    let bw = data.body_width;
-
-    let leg_h = bh * 0.38;
-    let torso_h = bh * 0.35;
-    let hip_y = leg_h;
-    let torso_y = hip_y + torso_h * 0.5;
-    let shoulder_y = hip_y + torso_h;
-    let head_y = shoulder_y + 0.2;
-    let arm_h = torso_h * 0.9;
-    let arm_w = bw * 0.15;
-    let leg_w = bw * 0.18;
-    let leg_gap = bw * 0.14;
-    let arm_gap = bw * 0.35;
-
-    let shirt_mat = materials.add(StandardMaterial {
-        base_color: c4(&data.shirt_color),
-        perceptual_roughness: 0.6,
-        ..default()
-    });
-    let pants_mat = materials.add(StandardMaterial {
-        base_color: c4(&data.pants_color),
-        perceptual_roughness: 0.6,
-        ..default()
-    });
-    let skin_mat = materials.add(StandardMaterial {
-        base_color: c4(&data.skin_color),
-        perceptual_roughness: 0.4,
-        ..default()
-    });
-
-    let torso = commands.spawn(PbrBundle {
-        mesh: meshes.cube.clone(),
-        material: shirt_mat.clone(),
-        transform: Transform::from_xyz(0.0, torso_y, 0.0)
-            .with_scale(Vec3::new(bw * 0.5, torso_h, bw * 0.3)),
-        ..default()
-    }).id();
-
-    let left_leg_mesh = commands.spawn(PbrBundle {
-        mesh: meshes.cube.clone(),
-        material: pants_mat.clone(),
-        transform: Transform::from_xyz(0.0, -leg_h * 0.5, 0.0)
-            .with_scale(Vec3::new(leg_w, leg_h, leg_w)),
-        ..default()
-    }).id();
-
-    let left_leg_pivot = commands.spawn((
-        TransformBundle::from_transform(Transform::from_xyz(-leg_gap, hip_y, 0.0)),
-        VisibilityBundle::default(),
-    )).id();
-    commands.entity(left_leg_pivot).push_children(&[left_leg_mesh]);
-
-    let right_leg_mesh = commands.spawn(PbrBundle {
-        mesh: meshes.cube.clone(),
-        material: pants_mat,
-        transform: Transform::from_xyz(0.0, -leg_h * 0.5, 0.0)
-            .with_scale(Vec3::new(leg_w, leg_h, leg_w)),
-        ..default()
-    }).id();
-
-    let right_leg_pivot = commands.spawn((
-        TransformBundle::from_transform(Transform::from_xyz(leg_gap, hip_y, 0.0)),
-        VisibilityBundle::default(),
-    )).id();
-    commands.entity(right_leg_pivot).push_children(&[right_leg_mesh]);
-
-    let left_arm_mesh = commands.spawn(PbrBundle {
-        mesh: meshes.cube.clone(),
-        material: shirt_mat.clone(),
-        transform: Transform::from_xyz(0.0, -arm_h * 0.5, 0.0)
-            .with_scale(Vec3::new(arm_w, arm_h, arm_w)),
-        ..default()
-    }).id();
-
-    let left_arm_pivot = commands.spawn((
-        TransformBundle::from_transform(Transform::from_xyz(-arm_gap, shoulder_y, 0.0)),
-        VisibilityBundle::default(),
-    )).id();
-    commands.entity(left_arm_pivot).push_children(&[left_arm_mesh]);
-
-    let right_arm_mesh = commands.spawn(PbrBundle {
-        mesh: meshes.cube.clone(),
-        material: shirt_mat,
-        transform: Transform::from_xyz(0.0, -arm_h * 0.5, 0.0)
-            .with_scale(Vec3::new(arm_w, arm_h, arm_w)),
-        ..default()
-    }).id();
-
-    let right_arm_pivot = commands.spawn((
-        TransformBundle::from_transform(Transform::from_xyz(arm_gap, shoulder_y, 0.0)),
-        VisibilityBundle::default(),
-    )).id();
-    commands.entity(right_arm_pivot).push_children(&[right_arm_mesh]);
-
-    let head = commands.spawn(PbrBundle {
-        mesh: meshes.head.clone(),
-        material: skin_mat,
-        transform: Transform::from_xyz(0.0, head_y, 0.0)
-            .with_scale(Vec3::splat(data.head_size)),
-        ..default()
-    }).id();
+    let pos = Vec3::new(data.x, ground_y, data.z);
 
     let marker_entity = commands.spawn(PbrBundle {
         mesh: meshes.marker.clone(),
@@ -327,34 +282,68 @@ fn spawn_entity(
             ),
             ..default()
         }),
-        transform: Transform::from_xyz(0.0, head_y + 0.5, 0.0)
-            .with_scale(Vec3::splat(0.12)),
+        transform: Transform::from_xyz(0.0, 2.2, 0.0).with_scale(Vec3::splat(0.12)),
         ..default()
     }).id();
 
-    let pos = Vec3::new(data.x, ground_y, data.z);
     let parent = commands.spawn((
         TransformBundle::from_transform(Transform::from_xyz(data.x, ground_y, data.z)),
         VisibilityBundle::default(),
         ServerEntity(data.id),
         NpcMarker { server_id: data.id, name: data.name.clone() },
         MoveTarget { target: pos, speed: MOVE_SPEED },
-        WalkAnim {
-            phase: 0.0,
-            left_leg_pivot,
-            right_leg_pivot,
-            left_arm_pivot,
-            right_arm_pivot,
+        NpcAnimState {
+            anim_entity: None,
+            current: AnimKind::Idle,
+            node_indices: HashMap::new(),
+            head_bone: None,
+            neck_bone: None,
+            head_rest: Quat::IDENTITY,
+            neck_rest: Quat::IDENTITY,
+            bones_found: false,
         },
     )).id();
 
-    commands.entity(parent).push_children(&[
-        torso, left_leg_pivot, right_leg_pivot,
-        left_arm_pivot, right_arm_pivot,
-        head, marker_entity,
-    ]);
+    if let Some(scene) = &char_model.scene {
+        let model = commands.spawn((
+            SceneBundle {
+                scene: scene.clone(),
+                transform: Transform::from_scale(Vec3::splat(NPC_SCALE)),
+                ..default()
+            },
+        )).id();
+        commands.entity(parent).push_children(&[model, marker_entity]);
+    } else {
+        let body = spawn_cuboid_npc(commands, materials, meshes, data);
+        commands.entity(parent).insert(CuboidNpc(body));
+        commands.entity(parent).push_children(&[body, marker_entity]);
+    }
 
     parent
+}
+
+fn spawn_cuboid_npc(
+    commands: &mut Commands,
+    materials: &mut ResMut<Assets<StandardMaterial>>,
+    meshes: &SharedMeshes,
+    data: &EntityData,
+) -> Entity {
+    let bh = data.body_height;
+    let bw = data.body_width;
+
+    let body = commands.spawn(PbrBundle {
+        mesh: meshes.cube.clone(),
+        material: materials.add(StandardMaterial {
+            base_color: c4(&data.shirt_color),
+            perceptual_roughness: 0.6,
+            ..default()
+        }),
+        transform: Transform::from_xyz(0.0, bh * 0.5, 0.0)
+            .with_scale(Vec3::new(bw * 0.5, bh, bw * 0.3)),
+        ..default()
+    }).id();
+
+    body
 }
 
 fn spawn_structure(
