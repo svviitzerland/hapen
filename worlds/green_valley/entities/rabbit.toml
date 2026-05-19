@@ -25,6 +25,7 @@ length = 0.1
 [skin]
 color = [0.6, 0.48, 0.35, 1.0]
 texture = "soft_fur"
+roughness = 0.6
 
 [behavior]
 ai_type = "passive"

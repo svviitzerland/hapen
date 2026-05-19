@@ -4,6 +4,9 @@ style = "rustic"
 size = [2.0, 1.5, 2.0]
 material = "stone"
 color = [0.55, 0.52, 0.48, 1.0]
+roughness = 0.75
+roof_color = [0.4, 0.38, 0.34, 1.0]
+roof_roughness = 0.7
 details = [
     "moss-covered stones",
     "wooden bucket on rope",

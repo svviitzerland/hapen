@@ -25,6 +25,7 @@ length = 0.4
 [skin]
 color = [0.82, 0.7, 0.58, 1.0]
 texture = "weathered"
+roughness = 0.4
 
 [[clothing]]
 slot = "torso"
@@ -33,6 +34,7 @@ material = "cloth"
 color_primary = [0.85, 0.82, 0.75, 1.0]
 detail = "rolled-up sleeves, slightly wrinkled"
 coverage = 0.7
+roughness = 0.45
 
 [[clothing]]
 slot = "legs"
@@ -41,6 +43,7 @@ material = "cloth"
 color_primary = [0.45, 0.38, 0.3, 1.0]
 detail = "sturdy brown pants with patched knee"
 coverage = 0.9
+roughness = 0.5
 
 [[clothing]]
 slot = "feet"
@@ -49,12 +52,33 @@ material = "leather"
 color_primary = [0.4, 0.3, 0.2, 1.0]
 detail = "worn but well-maintained"
 coverage = 0.6
+roughness = 0.6
 
 [[accessories]]
 name = "travel_backpack"
 slot = "back"
 description = "A large canvas backpack with hanging pouches and a bedroll"
 color = [0.5, 0.45, 0.35, 1.0]
+
+[marker]
+enabled = true
+color = [1.0, 0.85, 0.0, 1.0]
+emissive = [1.0, 0.85, 0.0, 1.0]
+size = 0.15
+offset_y = 0.5
+roughness = 0.1
+
+[[locations]]
+x = 15.0
+z = 15.0
+
+[[locations]]
+x = -40.0
+z = 60.0
+
+[[locations]]
+x = 80.0
+z = -25.0
 
 [behavior]
 ai_type = "friendly"
@@ -99,10 +123,3 @@ options = [
     { text = "I'll find them for you.", next = "", action = "accept_quest:find_herbs" },
     { text = "Maybe later.", next = "" },
 ]
-
-[spawn]
-density = 0.3
-biomes = ["plains"]
-group_min = 1
-group_max = 2
-time = "day"

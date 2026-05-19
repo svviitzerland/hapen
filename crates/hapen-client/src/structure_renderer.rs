@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use hapen_common::blueprint::ColorRGBA;
 use hapen_common::ChunkCoord;
 use noise::{NoiseFn, Perlin};
 use crate::{ActiveBlueprint, WorldGen};
@@ -91,25 +90,25 @@ fn manage_structure_chunks(
             let ground_y = world_gen.terrain.sample_height(wx, wz, biome);
 
             let [sx, sy, sz] = struct_def.size;
-            let color = struct_def.color.unwrap_or([0.55, 0.5, 0.45, 1.0]);
+            let color = struct_def.color;
 
             let body = commands.spawn(PbrBundle {
                 mesh: meshes.add(Cuboid::new(sx, sy, sz)),
                 material: materials.add(StandardMaterial {
                     base_color: Color::srgb(color[0], color[1], color[2]),
-                    perceptual_roughness: 0.95,
+                    perceptual_roughness: struct_def.roughness,
                     ..default()
                 }),
                 transform: Transform::from_xyz(wx, ground_y + sy * 0.5, wz),
                 ..default()
             }).id();
 
-            let roof_color = darken(&color, 0.7);
+            let rc = struct_def.roof_color;
             let roof = commands.spawn(PbrBundle {
                 mesh: meshes.add(Cuboid::new(sx + 0.6, sy * 0.2, sz + 0.6)),
                 material: materials.add(StandardMaterial {
-                    base_color: Color::srgb(roof_color[0], roof_color[1], roof_color[2]),
-                    perceptual_roughness: 0.9,
+                    base_color: Color::srgb(rc[0], rc[1], rc[2]),
+                    perceptual_roughness: struct_def.roof_roughness,
                     ..default()
                 }),
                 transform: Transform::from_xyz(wx, ground_y + sy + sy * 0.1, wz),
@@ -131,8 +130,4 @@ fn manage_structure_chunks(
 
         state.spawned_chunks.insert(coord);
     }
-}
-
-fn darken(c: &ColorRGBA, factor: f32) -> ColorRGBA {
-    [c[0] * factor, c[1] * factor, c[2] * factor, c[3]]
 }

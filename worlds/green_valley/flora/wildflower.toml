@@ -11,7 +11,9 @@ variations = 5
 
 [colors]
 leaves = [0.3, 0.55, 0.2, 1.0]
+leaves_roughness = 0.5
 flower = [0.9, 0.75, 0.2, 1.0]
+flower_roughness = 0.35
 
 [spawn]
 density = 4.0

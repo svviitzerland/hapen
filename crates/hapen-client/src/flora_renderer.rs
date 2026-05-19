@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use hapen_common::blueprint::{ColorRGBA, FloraDef};
+use hapen_common::blueprint::FloraDef;
 use hapen_common::ChunkCoord;
 use noise::{NoiseFn, Perlin};
 use crate::{ActiveBlueprint, WorldGen};
@@ -138,14 +138,12 @@ fn spawn_tree(
 ) {
     let trunk_h = def.shape.height * 0.5 * scale_var;
     let crown_r = def.shape.radius * scale_var;
-    let trunk_color = def.colors.trunk.unwrap_or([0.4, 0.28, 0.18, 1.0]);
-    let leaf_color = def.colors.leaves.unwrap_or([0.2, 0.5, 0.15, 1.0]);
 
     let trunk = commands.spawn(PbrBundle {
         mesh: handles.trunk_mesh.clone(),
         material: materials.add(StandardMaterial {
-            base_color: to_color(&trunk_color),
-            perceptual_roughness: 0.95,
+            base_color: rgba_to_color(&def.colors.trunk),
+            perceptual_roughness: def.colors.trunk_roughness,
             ..default()
         }),
         transform: Transform::from_xyz(x, ground_y + trunk_h * 0.5, z)
@@ -162,8 +160,8 @@ fn spawn_tree(
     let canopy = commands.spawn(PbrBundle {
         mesh: canopy_mesh,
         material: materials.add(StandardMaterial {
-            base_color: to_color(&leaf_color),
-            perceptual_roughness: 0.9,
+            base_color: rgba_to_color(&def.colors.leaves),
+            perceptual_roughness: def.colors.leaves_roughness,
             ..default()
         }),
         transform: Transform::from_xyz(x, ground_y + trunk_h + crown_r * 0.6, z)
@@ -180,13 +178,12 @@ fn spawn_grass(
     def: &FloraDef, x: f32, ground_y: f32, z: f32, scale_var: f32,
 ) {
     let h = def.shape.height * scale_var;
-    let color = def.colors.leaves.unwrap_or([0.3, 0.55, 0.18, 1.0]);
 
     let blade = commands.spawn(PbrBundle {
         mesh: handles.grass_mesh.clone(),
         material: materials.add(StandardMaterial {
-            base_color: to_color(&color),
-            perceptual_roughness: 0.95,
+            base_color: rgba_to_color(&def.colors.leaves),
+            perceptual_roughness: def.colors.leaves_roughness,
             ..default()
         }),
         transform: Transform::from_xyz(x, ground_y + h * 0.5, z)
@@ -203,14 +200,12 @@ fn spawn_flower(
     def: &FloraDef, x: f32, ground_y: f32, z: f32, scale_var: f32,
 ) {
     let h = def.shape.height * scale_var;
-    let stem_color = def.colors.leaves.unwrap_or([0.25, 0.5, 0.15, 1.0]);
-    let bloom_color = def.colors.flower.unwrap_or([0.9, 0.7, 0.2, 1.0]);
 
     let stem = commands.spawn(PbrBundle {
         mesh: handles.grass_mesh.clone(),
         material: materials.add(StandardMaterial {
-            base_color: to_color(&stem_color),
-            perceptual_roughness: 0.9,
+            base_color: rgba_to_color(&def.colors.leaves),
+            perceptual_roughness: def.colors.leaves_roughness,
             ..default()
         }),
         transform: Transform::from_xyz(x, ground_y + h * 0.5, z)
@@ -221,8 +216,8 @@ fn spawn_flower(
     let bloom = commands.spawn(PbrBundle {
         mesh: handles.flower_mesh.clone(),
         material: materials.add(StandardMaterial {
-            base_color: to_color(&bloom_color),
-            perceptual_roughness: 0.8,
+            base_color: rgba_to_color(&def.colors.flower),
+            perceptual_roughness: def.colors.flower_roughness,
             ..default()
         }),
         transform: Transform::from_xyz(x, ground_y + h + 0.05, z)
@@ -233,6 +228,6 @@ fn spawn_flower(
     commands.entity(parent).push_children(&[stem, bloom]);
 }
 
-fn to_color(c: &ColorRGBA) -> Color {
+fn rgba_to_color(c: &[f32; 4]) -> Color {
     Color::srgb(c[0], c[1], c[2])
 }

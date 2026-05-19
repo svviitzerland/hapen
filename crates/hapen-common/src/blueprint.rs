@@ -164,7 +164,19 @@ pub struct EntityDef {
     #[serde(default)]
     pub dialogues: Vec<DialogueNode>,
     #[serde(default)]
+    pub marker: MarkerDef,
+    #[serde(default)]
+    pub locations: Vec<SpawnLocation>,
+    #[serde(default)]
     pub spawn: SpawnRules,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpawnLocation {
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub z: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -244,17 +256,20 @@ impl Default for HairDef {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkinDef {
-    #[serde(default)]
-    pub color: Option<ColorRGBA>,
+    #[serde(default = "default_skin_color")]
+    pub color: ColorRGBA,
     #[serde(default = "default_skin_texture")]
     pub texture: String,
+    #[serde(default = "default_skin_roughness")]
+    pub roughness: f32,
 }
 
 impl Default for SkinDef {
     fn default() -> Self {
         Self {
-            color: None,
+            color: default_skin_color(),
             texture: "smooth".into(),
+            roughness: 0.4,
         }
     }
 }
@@ -265,14 +280,16 @@ pub struct ClothingDef {
     pub name: String,
     #[serde(default)]
     pub material: String,
-    #[serde(default)]
-    pub color_primary: Option<ColorRGBA>,
+    #[serde(default = "default_clothing_color")]
+    pub color_primary: ColorRGBA,
     #[serde(default)]
     pub color_secondary: Option<ColorRGBA>,
     #[serde(default)]
     pub detail: String,
     #[serde(default)]
     pub coverage: f32,
+    #[serde(default = "default_half")]
+    pub roughness: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,6 +325,35 @@ impl Default for BehaviorDef {
             interaction: "none".into(),
             dialogue_style: String::new(),
             personality: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkerDef {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_marker_color")]
+    pub color: ColorRGBA,
+    #[serde(default = "default_marker_color")]
+    pub emissive: ColorRGBA,
+    #[serde(default = "default_marker_size")]
+    pub size: f32,
+    #[serde(default = "default_marker_offset")]
+    pub offset_y: f32,
+    #[serde(default = "default_marker_roughness")]
+    pub roughness: f32,
+}
+
+impl Default for MarkerDef {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            color: default_marker_color(),
+            emissive: default_marker_color(),
+            size: 0.12,
+            offset_y: 0.5,
+            roughness: 0.1,
         }
     }
 }
@@ -350,8 +396,14 @@ pub struct StructureDef {
     pub size: [f32; 3],
     #[serde(default)]
     pub material: String,
-    #[serde(default)]
-    pub color: Option<ColorRGBA>,
+    #[serde(default = "default_structure_color")]
+    pub color: ColorRGBA,
+    #[serde(default = "default_structure_roughness")]
+    pub roughness: f32,
+    #[serde(default = "default_structure_roof_color")]
+    pub roof_color: ColorRGBA,
+    #[serde(default = "default_structure_roughness")]
+    pub roof_roughness: f32,
     #[serde(default)]
     pub details: Vec<String>,
     #[serde(default)]
@@ -399,16 +451,36 @@ impl Default for FloraShape {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FloraColors {
-    #[serde(default)]
-    pub trunk: Option<ColorRGBA>,
-    #[serde(default)]
-    pub leaves: Option<ColorRGBA>,
-    #[serde(default)]
-    pub flower: Option<ColorRGBA>,
+    #[serde(default = "default_trunk_color")]
+    pub trunk: ColorRGBA,
+    #[serde(default = "default_half")]
+    pub trunk_roughness: f32,
+    #[serde(default = "default_leaves_color")]
+    pub leaves: ColorRGBA,
+    #[serde(default = "default_half")]
+    pub leaves_roughness: f32,
+    #[serde(default = "default_flower_color")]
+    pub flower: ColorRGBA,
+    #[serde(default = "default_flower_roughness")]
+    pub flower_roughness: f32,
     #[serde(default)]
     pub detail: Option<ColorRGBA>,
+}
+
+impl Default for FloraColors {
+    fn default() -> Self {
+        Self {
+            trunk: default_trunk_color(),
+            trunk_roughness: 0.5,
+            leaves: default_leaves_color(),
+            leaves_roughness: 0.5,
+            flower: default_flower_color(),
+            flower_roughness: 0.4,
+            detail: None,
+        }
+    }
 }
 
 // --- Items (weapons, tools, consumables, etc.) ---
@@ -747,3 +819,18 @@ fn default_trigger_approach() -> String { "approach".into() }
 fn default_speaker_self() -> String { "self".into() }
 fn default_objective_count() -> u32 { 1 }
 fn default_one_u32() -> u32 { 1 }
+
+fn default_trunk_color() -> ColorRGBA { [0.45, 0.32, 0.2, 1.0] }
+fn default_leaves_color() -> ColorRGBA { [0.3, 0.55, 0.2, 1.0] }
+fn default_flower_color() -> ColorRGBA { [0.9, 0.7, 0.2, 1.0] }
+fn default_flower_roughness() -> f32 { 0.4 }
+fn default_skin_color() -> ColorRGBA { [0.85, 0.7, 0.55, 1.0] }
+fn default_skin_roughness() -> f32 { 0.4 }
+fn default_clothing_color() -> ColorRGBA { [0.7, 0.65, 0.6, 1.0] }
+fn default_structure_color() -> ColorRGBA { [0.55, 0.5, 0.45, 1.0] }
+fn default_structure_roughness() -> f32 { 0.7 }
+fn default_structure_roof_color() -> ColorRGBA { [0.4, 0.35, 0.3, 1.0] }
+fn default_marker_color() -> ColorRGBA { [1.0, 0.85, 0.0, 1.0] }
+fn default_marker_size() -> f32 { 0.12 }
+fn default_marker_offset() -> f32 { 0.5 }
+fn default_marker_roughness() -> f32 { 0.1 }
