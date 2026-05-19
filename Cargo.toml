@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/hapen-common",
+    "crates/hapen-world",
+    "crates/hapen-ai",
+    "crates/hapen-client",
+    "crates/hapen-server",
+]
+
+[workspace.dependencies]
+hapen-common = { path = "crates/hapen-common" }
+hapen-world = { path = "crates/hapen-world" }
+hapen-ai = { path = "crates/hapen-ai" }
+bevy = "0.14"
+noise = "0.8"
+serde = { version = "1", features = ["derive"] }
+rand = "0.8"
+toml = "0.8"
+tokio = { version = "1", features = ["full"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

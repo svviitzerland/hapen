@@ -1,0 +1,21 @@
+name = "Valley Oak"
+kind = "tree"
+description = "A sturdy oak tree with a wide canopy providing generous shade"
+sway = 0.3
+
+[shape]
+height = 8.0
+radius = 5.0
+form = "round_canopy"
+variations = 4
+
+[colors]
+trunk = [0.4, 0.3, 0.2, 1.0]
+leaves = [0.25, 0.5, 0.15, 1.0]
+
+[spawn]
+density = 1.5
+biomes = ["plains", "forest"]
+group_min = 1
+group_max = 5
+time = "any"

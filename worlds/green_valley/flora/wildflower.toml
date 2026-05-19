@@ -1,0 +1,21 @@
+name = "Meadow Wildflower"
+kind = "flower"
+description = "Clusters of colorful wildflowers dotting the grassland"
+sway = 0.5
+
+[shape]
+height = 0.3
+radius = 0.15
+form = "stem_bloom"
+variations = 5
+
+[colors]
+leaves = [0.3, 0.55, 0.2, 1.0]
+flower = [0.9, 0.75, 0.2, 1.0]
+
+[spawn]
+density = 4.0
+biomes = ["plains"]
+group_min = 3
+group_max = 12
+time = "any"

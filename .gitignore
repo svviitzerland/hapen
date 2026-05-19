@@ -1,0 +1,8 @@
+/target
+*.swp
+*.swo
+*~
+.DS_Store
+world_generated.json
+.env
+.claude

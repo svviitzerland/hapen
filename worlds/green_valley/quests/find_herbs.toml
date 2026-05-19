@@ -1,0 +1,21 @@
+name = "Gather Healing Herbs"
+description = "The wanderer needs healing herbs from the meadow"
+giver = "wanderer"
+level_required = 0
+dialogue_on_accept = "Thank you! Look near the wildflowers, herbs grow close to them."
+dialogue_on_complete = "Wonderful! Here, take this as thanks."
+
+[[objectives]]
+kind = "collect"
+target = "healing_herb"
+count = 5
+description = "Find healing herbs in the meadow"
+
+[[rewards]]
+kind = "xp"
+xp = 50
+
+[[rewards]]
+kind = "item"
+item = "healing_potion"
+count = 2

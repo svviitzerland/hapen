@@ -1,0 +1,9 @@
+[package]
+name = "hapen-world"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+hapen-common = { workspace = true }
+noise = { workspace = true }
+rand = { workspace = true }
